@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>نظام الردود الاحترافي</title>
+<style>
+:root{
+ --bg:#f8fafc;
+ --card:#ffffff;
+ --border:#cbd5e1;
+ --primary:#2563eb;
+ --success:#16a34a;
+ --danger:#dc2626;
+ --text:#0f172a;
+ --muted:#64748b;
+ --shadow:0 10px 25px rgba(15,23,42,.08);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text)}
+header{
+ padding:18px;background:#fff;border-bottom:1px solid var(--border);
+ position:sticky;top:0;z-index:10
+}
+header h1{margin:0;font-size:22px;text-align:center}
+header p{margin:6px 0 0;text-align:center;color:var(--muted);font-size:14px}
+.container{max-width:1100px;margin:auto;padding:18px}
+.top-bar{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.left-actions,.right-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{
+ padding:12px 14px;font-size:15px;border:none;border-radius:14px;cursor:pointer;
+ box-shadow: var(--shadow)
+}
+.btn-primary{background:var(--primary);color:#fff}
+.btn-success{background:var(--success);color:#fff}
+.btn-danger{background:var(--danger);color:#fff}
+.btn-soft{background:#eef2ff;color:#0f172a;border:1px solid #dbeafe;box-shadow:none}
+button:active{transform:scale(.99)}
+.small{font-size:12px;color:var(--muted)}
+.hidden{display:none !important}
+
+.model{
+ background:var(--card);
+ border:2px solid var(--border);
+ border-radius:20px;
+ padding:16px;
+ margin-bottom:16px;
+ transition:.2s;
+ box-shadow: var(--shadow);
+}
+.model.copied{border-color:var(--success);background:#ecfdf5}
+
+.modelHeader{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.modelHeader h2{margin:0;font-size:18px}
+
+.model input,.model textarea{
+ width:100%;font-size:16px;padding:12px 14px;border-radius:12px;border:1px solid var(--border);
+ margin-bottom:10px;background:#fff;outline:none
+}
+textarea{min-height:140px;line-height:1.8}
+
+.image-area{
+ border:2px dashed var(--border);
+ border-radius:18px;
+ padding:14px;
+ text-align:center;
+ background:#f1f5f9;
+ margin-bottom:10px;
+}
+.image-area.drag{background:#e0f2fe;border-color:var(--primary)}
+.image-area img{max-width:100%;border-radius:14px;margin-top:12px}
+
+.image-actions{
+ display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:10px
+}
+.file-input{display:none}
+
+.model-actions{display:flex;gap:10px;flex-wrap:wrap}
+.model-actions button{flex:1;min-width:160px}
+
+.toast{
+ position:fixed; left:14px; right:14px; bottom:14px;
+ max-width:560px; margin:0 auto;
+ background:#fff; border:1px solid var(--border);
+ border-radius:14px; padding:12px 14px;
+ box-shadow: 0 12px 28px rgba(15,23,42,.18);
+ opacity:0; transform: translateY(20px);
+ transition:.2s; pointer-events:none; z-index:999;
+}
+.toast.show{opacity:1; transform: translateY(0);}
+
+.notice{
+ background:#fff7ed;
+ border:1px solid #fed7aa;
+ color:#7c2d12;
+ padding:12px 14px;
+ border-radius:14px;
+ margin:0 0 14px 0;
+ box-shadow: 0 10px 22px rgba(15,23,42,.06);
+ font-size:13px;
+ line-height:1.7;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🧠 نظام الردود الاحترافي</h1>
+  <p>نسخ النص – صورة من الملفات/لصق – حفظ تلقائي – مصمم للموبايل</p>
+</header>
+
+<div class="container">
+  <div class="notice">
+    <b>تنبيه أمان مهم:</b>
+    حماية كلمة السر هنا هي <b>داخل المتصفح</b> (Client-side). هذا يمنع الزوار العاديين، لكنه ليس “حماية قوية 100%” ضد شخص خبير يفتح كود الصفحة.
+    إذا تبغى حماية قوية فعلًا على GitHub Pages لازم تحط الموقع وراء حماية خارجية مثل <b>Cloudflare Access</b> أو استضافة تدعم كلمة سر (Netlify/Vercel).
+  </div>
+
+  <div class="top-bar">
+    <div class="left-actions">
+      <button class="btn-soft" id="btnAdmin">🔐 إدارة</button>
+      <span class="small" id="adminState">🔒 الإدارة مغلقة</span>
+    </div>
+    <div class="right-actions">
+      <button class="btn-success" id="btnExport">⬇️ تصدير</button>
+      <button class="btn-soft" id="btnImport">⬆️ استيراد</button>
+      <button class="btn-primary hidden" id="btnAdd">➕ إضافة نموذج</button>
+    </div>
+  </div>
+
+  <div id="models"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===== كلمة السر (مطلوبة كما طلبت) ===== */
+const ADMIN_PASSWORD = "lapin212";
+
+/*
+  “تحسين” بسيط للحماية (ليس أمان خادمي):
+  - نخزن Hash لكلمة السر بدل النص الصريح
+  - نعمل محاولات محدودة + قفل مؤقت
+*/
+const STORAGE_KEY = "models_ultra_v3_name_text_image";
+const ADMIN_KEY = "models_ultra_admin_v3";
+const LOCK_KEY  = "models_ultra_lock_v3";
+const TRY_KEY   = "models_ultra_try_v3";
+const MAX_TRIES = 6;
+const LOCK_MS   = 2 * 60 * 1000; // قفل 2 دقيقة بعد فشل كثير
+
+const $ = (id)=>document.getElementById(id);
+
+function toast(msg){
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(()=>t.classList.remove("show"), 1700);
+}
+
+function isAdmin(){ return localStorage.getItem(ADMIN_KEY) === "1"; }
+function setAdmin(v){
+  localStorage.setItem(ADMIN_KEY, v ? "1" : "0");
+  updateAdminUI();
+  render();
+}
+function updateAdminUI(){
+  $("btnAdd").classList.toggle("hidden", !isAdmin());
+  $("adminState").textContent = isAdmin() ? "✅ الإدارة مفعّلة" : "🔒 الإدارة مغلقة";
+}
+
+/* ===== بيانات ===== */
+const seed = [
+  { id: crypto.randomUUID(), name:"السعر والمدة", text:"وعليكم السلام 🌿\n✅ الاشتراك شهري\n💰 السعر: 25 دينار\n📌 المدة: 30 يوم\n🎁 للتجربة قبل الدفع: nheb njarrab", image:"" }
+];
+
+let models = load();
+function load(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(!raw){
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+      return [...seed];
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [...seed];
+  }catch(e){
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+    return [...seed];
+  }
+}
+function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(models)); }
+
+/* ===== Render ===== */
+function escapeHtml(str=""){
+  return String(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[s]));
+}
+function escapeAttr(str=""){ return escapeHtml(str).replace(/`/g,"&#096;"); }
+
+function render(){
+  const c = $("models");
+  c.innerHTML = "";
+
+  models.forEach((m)=>{
+    const d = document.createElement("div");
+    d.className = "model";
+    d.innerHTML = `
+      <div class="modelHeader">
+        <h2>${escapeHtml(m.name || "بدون اسم")}</h2>
+        <span class="small">ID: ${escapeHtml(m.id.slice(0,8))}</span>
+      </div>
+
+      <div class="${isAdmin() ? "" : "hidden"}">
+        <div class="small">اسم النموذج</div>
+        <input value="${escapeAttr(m.name||"")}" data-field="name" data-id="${m.id}" placeholder="اكتب اسم النموذج">
+      </div>
+
+      <div class="small">النص</div>
+      <textarea ${isAdmin() ? "" : "readonly"} data-field="text" data-id="${m.id}" placeholder="اكتب النص الذي تريد نسخه">${escapeHtml(m.text||"")}</textarea>
+
+      <div class="image-area ${isAdmin() ? "" : "hidden"}"
+           onpaste="pasteImage(event,'${m.id}')"
+           ondragover="dragOver(event,this)"
+           ondragleave="dragLeave(this)"
+           ondrop="dropImage(event,'${m.id}',this)">
+        <strong>🖼️ أضف الصورة</strong><br>
+        <small>لصق (Paste) أو اختيار من الملفات</small>
+
+        <div class="image-actions">
+          <label class="btn-soft" for="file_${m.id}">📁 اختيار صورة</label>
+          <input class="file-input" id="file_${m.id}" type="file" accept="image/*"
+                 onchange="pickImage(event,'${m.id}')">
+          ${m.image ? `<button class="btn-soft" type="button" onclick="clearImage('${m.id}')">❌ حذف الصورة</button>` : ``}
+        </div>
+
+        ${m.image ? `<img src="${escapeAttr(m.image)}" alt="صورة النموذج">` : ``}
+      </div>
+
+      <div class="model-actions">
+        <button class="btn-primary" onclick="copyText('${m.id}')">📋 نسخ النص</button>
+        ${m.image ? `<button class="btn-success" onclick="copyImage('${m.id}')">🖼️ نسخ الصورة</button>` : ``}
+        ${m.image ? `<button class="btn-soft" onclick="openImage('${escapeAttr(m.image)}')">🔎 فتح الصورة</button>` : ``}
+        <button class="btn-danger ${isAdmin() ? "" : "hidden"}" onclick="deleteModel('${m.id}')">🗑️ حذف</button>
+      </div>
+    `;
+    c.appendChild(d);
+  });
+
+  // تعديل الاسم/النص (فقط في الإدارة)
+  if(isAdmin()){
+    c.querySelectorAll("input[data-field], textarea[data-field]").forEach(el=>{
+      el.addEventListener("input", ()=>{
+        const id = el.dataset.id;
+        const field = el.dataset.field;
+        const item = models.find(x => x.id === id);
+        if(!item) return;
+        item[field] = el.value;
+        save();
+        // تحديث عنوان الكرت مباشرة
+        renderTitlesOnly();
+      });
+    });
+  }
+}
+
+function renderTitlesOnly(){
+  document.querySelectorAll(".model").forEach((card, idx)=>{
+    const id = models[idx]?.id;
+    if(!id) return;
+    const titleEl = card.querySelector("h2");
+    if(titleEl) titleEl.textContent = models[idx].name || "بدون اسم";
+  });
+}
+
+/* ===== Actions ===== */
+function addModel(){
+  if(!isAdmin()){ toast("🔒 فعّل الإدارة أولاً"); return; }
+  models.unshift({ id: crypto.randomUUID(), name:"", text:"", image:"" });
+  save(); render(); toast("➕ تم إضافة نموذج");
+}
+function deleteModel(id){
+  if(!isAdmin()) return;
+  if(confirm("حذف النموذج؟")){
+    models = models.filter(m => m.id !== id);
+    save(); render(); toast("🗑️ تم الحذف");
+  }
+}
+async function copyText(id){
+  const m = models.find(x => x.id === id);
+  if(!m) return;
+  try{
+    await navigator.clipboard.writeText(m.text || "");
+    flashCard(id);
+    toast("✅ تم نسخ النص");
+  }catch(e){
+    toast("❌ لم يتم النسخ (جرّب متصفح آخر)");
+  }
+}
+
+function openImage(src){ window.open(src, "_blank"); }
+
+function flashCard(id){
+  const cards = document.querySelectorAll(".model");
+  for(const card of cards){
+    const ta = card.querySelector(`textarea[data-id="${CSS.escape(id)}"]`);
+    if(ta){
+      card.classList.add("copied");
+      setTimeout(()=>card.classList.remove("copied"), 900);
+      return;
+    }
+  }
+}
+
+/* ===== الصور ===== */
+function setImageFromFile(file, id){
+  if(!file || !file.type.startsWith("image/")){ toast("❌ اختر صورة فقط"); return; }
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    const m = models.find(x => x.id === id);
+    if(!m) return;
+    m.image = reader.result; // DataURL
+    save(); render();
+    toast("🖼️ تم حفظ الصورة");
+  };
+  reader.readAsDataURL(file);
+}
+function pickImage(e, id){
+  if(!isAdmin()) return;
+  const file = e.target.files?.[0];
+  setImageFromFile(file, id);
+  e.target.value = "";
+}
+function pasteImage(e, id){
+  if(!isAdmin()) return;
+  const items = e.clipboardData?.items || [];
+  for (let item of items){
+    if(item.type && item.type.includes("image")){
+      const file = item.getAsFile();
+      setImageFromFile(file, id);
+      e.preventDefault();
+      return;
+    }
+  }
+}
+function dragOver(e,el){ if(!isAdmin()) return; e.preventDefault(); el.classList.add("drag"); }
+function dragLeave(el){ el.classList.remove("drag"); }
+function dropImage(e,id,el){
+  if(!isAdmin()) return;
+  e.preventDefault(); el.classList.remove("drag");
+  const file = e.dataTransfer?.files?.[0];
+  setImageFromFile(file, id);
+}
+function clearImage(id){
+  if(!isAdmin()) return;
+  const m = models.find(x => x.id === id);
+  if(!m) return;
+  m.image = "";
+  save(); render();
+  toast("🧹 تم حذف الصورة");
+}
+
+/* ===== نسخ الصورة (Desktop) ===== */
+async function copyImage(id){
+  const m = models.find(x => x.id === id);
+  if(!m || !m.image){ toast("لا توجد صورة"); return; }
+  try{
+    const blob = await (await fetch(m.image)).blob();
+    if(navigator.clipboard && window.ClipboardItem){
+      await navigator.clipboard.write([ new ClipboardItem({ [blob.type]: blob }) ]);
+      flashCard(id);
+      toast("✅ تم نسخ الصورة");
+      return;
+    }
+    openImage(m.image);
+    toast("ℹ️ متصفحك لا يدعم نسخ الصورة — تم فتحها بدلًا من ذلك");
+  }catch(e){
+    openImage(m.image);
+    toast("ℹ️ لم يتم نسخ الصورة — تم فتحها بدلًا من ذلك");
+  }
+}
+
+/* ===== تصدير/استيراد ===== */
+function exportData(){
+  const payload = { exportedAt: new Date().toISOString(), version:3, items: models };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "models-backup.json";
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 500);
+  toast("⬇️ تم التصدير");
+}
+function importData(){
+  const input = document.createElement("input");
+  input.type="file"; input.accept="application/json";
+  input.onchange = ()=>{
+    const file = input.files?.[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      try{
+        const parsed = JSON.parse(reader.result);
+        const items = parsed.items || parsed;
+        if(!Array.isArray(items)) throw new Error("bad");
+        if(!confirm("استيراد سيستبدل البيانات الحالية. موافق؟")) return;
+        models = items.map(x => ({
+          id: x.id || crypto.randomUUID(),
+          name: String(x.name || x.title || ""),
+          text: String(x.text || ""),
+          image: String(x.image || "")
+        }));
+        save(); render();
+        toast("⬆️ تم الاستيراد");
+      }catch(e){
+        toast("❌ ملف الاستيراد غير صالح");
+      }
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+/* ===== حماية الدخول (Hash + قفل) ===== */
+async function sha256Hex(text){
+  const enc = new TextEncoder().encode(text);
+  const buf = await crypto.subtle.digest("SHA-256", enc);
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+let PASSWORD_HASH_PROMISE = (async ()=> sha256Hex(ADMIN_PASSWORD))(); // نحسب hash مرة
+
+function lockUntil(){ return Number(localStorage.getItem(LOCK_KEY) || "0"); }
+function setLock(msFromNow){
+  localStorage.setItem(LOCK_KEY, String(Date.now() + msFromNow));
+}
+function tries(){ return Number(localStorage.getItem(TRY_KEY) || "0"); }
+function setTries(n){ localStorage.setItem(TRY_KEY, String(n)); }
+
+async function promptAdminLogin(){
+  const until = lockUntil();
+  if(Date.now() < until){
+    const sec = Math.ceil((until - Date.now())/1000);
+    toast(`⛔ محاولات كثيرة. جرّب بعد ${sec} ثانية`);
+    return;
+  }
+
+  const pass = prompt("أدخل كلمة السر للإدارة:");
+  if(pass === null) return;
+
+  const enteredHash = await sha256Hex(pass.trim());
+  const realHash = await PASSWORD_HASH_PROMISE;
+
+  if(enteredHash === realHash){
+    setTries(0);
+    setAdmin(true);
+    toast("✅ تم فتح الإدارة");
+    return;
+  }
+
+  const t = tries() + 1;
+  setTries(t);
+  if(t >= MAX_TRIES){
+    setLock(LOCK_MS);
+    setTries(0);
+    toast("⛔ تم قفل الدخول مؤقتًا (محاولات كثيرة)");
+  }else{
+    toast(`❌ كلمة السر غير صحيحة (${MAX_TRIES - t} محاولات متبقية)`);
+  }
+}
+
+/* ===== أزرار ===== */
+$("btnAdd").addEventListener("click", addModel);
+$("btnExport").addEventListener("click", exportData);
+$("btnImport").addEventListener("click", importData);
+
+$("btnAdmin").addEventListener("click", ()=>{
+  if(isAdmin()){
+    if(confirm("إغلاق وضع الإدارة؟")){
+      setAdmin(false);
+      toast("🔒 تم إغلاق الإدارة");
+    }
+    return;
+  }
+  promptAdminLogin();
+});
+
+/* ===== تشغيل ===== */
+updateAdminUI();
+render();
+</script>
+</body>
+</html>
